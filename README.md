@@ -25,8 +25,8 @@ This project shows how to plan, implement and QA a full e-commerce tracking setu
 - [x] Measurement plan: business goals, KPIs and event specification (14 events)
 - [x] GTM installed on Shopify, GA4 base tag published
 - [x] Storefront e-commerce events (6) via dataLayer and GTM, tested and published
+- [x] Custom events (`scroll_depth`, `newsletter_signup`, `filter_used`) and site search, tested and published
 - [ ] Checkout e-commerce events (4) via Shopify custom pixel
-- [ ] Custom events
 - [ ] QA and Shopify vs GA4 reconciliation
 - [ ] Case study and video walkthrough
 
@@ -53,6 +53,17 @@ Shopify theme snippet → dataLayer → GTM (1 Custom Event trigger + 1 GA4 Even
 - In GTM, one Custom Event trigger (regex) and one GA4 Event tag with "Send Ecommerce data" handle all six storefront events.
 - Every event was checked in the browser console, GTM Preview and GA4 DebugView.
 
+## How custom events work
+
+Custom events are pushed from the same theme snippet. Each has its own Custom Event trigger and GA4 Event tag in GTM, with parameters read through Data Layer Variables.
+
+| Event | When it fires | Parameters |
+| --- | --- | --- |
+| `scroll_depth` | The visitor scrolls 25 / 50 / 75 / 90% of the page (once per threshold) | `percent_scrolled` |
+| `newsletter_signup` | Shopify reloads the page with `?customer_posted=true` after a successful signup. The event fires once, then the parameter is removed from the URL so a refresh does not count again. The email address is never sent. | `form_location` |
+| `filter_used` | A collection filter is applied. The theme updates the URL without a reload, so the code watches URL changes (History API) and waits 1 s so typing a price does not create an event per digit. Removing filters is not counted. | `filter_name`, `filter_value` (e.g. `price` / `20-50`) |
+| `view_search_results` | Site search. Collected by GA4 enhanced measurement from the `q` URL parameter; no GTM setup needed. | `search_term` |
+
 ## Issues found during QA
 
 | Issue | Cause | Fix |
@@ -61,6 +72,8 @@ Shopify theme snippet → dataLayer → GTM (1 Custom Event trigger + 1 GA4 Even
 | `item_category` = "Home page" for one product | Shopify's hidden "Home page" collection was first in the product's collection list | Skip that collection and use the first real one |
 | Empty `item_category` in cart events | The category lookup depended on pages the visitor had already seen | Build the lookup on the server for all products on every page |
 | Two `view_cart` events per cart opening | The theme marks the cart dialog as open more than once | Fire only when the dialog changes from closed to open |
+| GTM's built-in Scroll Depth trigger fired 25–90% on page load; a window scroll listener worked only with DevTools open | On wide screens the theme scrolls a page container, not the window | Custom code listens to scroll on any element and measures the one that scrolled (ignoring the cart drawer and small blocks) |
+| A page refresh after newsletter signup would count a second signup | Shopify keeps `?customer_posted=true` in the URL | Remove the parameter from the URL right after the event |
 
 Full test cases are in the QA Log tab of the measurement plan.
 
