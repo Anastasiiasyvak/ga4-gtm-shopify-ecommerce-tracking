@@ -9,6 +9,9 @@
   - remove_from_cart: item removed or quantity decreased in the cart
   - view_cart:        cart drawer opened by the customer, or /cart page
                       (not the automatic drawer opening after add to cart)
+  - scroll_depth:     25/50/75/90% of the page, after a real scroll
+  - newsletter_signup: successful footer signup (?customer_posted=true), once
+  - filter_used:      collection filter applied (Availability, Price)
   item_category = first real collection of the product
   (Shopify's default "Home page" collection, handle "frontpage", is skipped).
 {%- endcomment -%}
@@ -294,5 +297,98 @@
 
       return request;
     };
+  })();
+  // scroll_depth: 25/50/75/90% of the page, only after the visitor really scrolls.
+  // On wide screens the theme scrolls a page container instead of the window,
+  // so we listen to scroll on any element and measure the one that scrolled.
+  // (GTM's built-in Scroll Depth trigger fired all thresholds on page load with this theme.)
+  (function () {
+    var thresholds = [25, 50, 75, 90];
+    var sent = {};
+    function onScroll(e) {
+      var t = e.target, top, scrollable;
+      if (t === document || t === document.documentElement || t === document.body) {
+        top = window.scrollY;
+        scrollable = document.documentElement.scrollHeight - window.innerHeight;
+      } else {
+        if (!(t instanceof Element) || t.closest('dialog')) return; // cart drawer, popups
+        if (t.clientHeight < window.innerHeight * 0.6) return; // small blocks, carousels
+        top = t.scrollTop;
+        scrollable = t.scrollHeight - t.clientHeight;
+      }
+      if (scrollable <= 0) return;
+      var percent = (top / scrollable) * 100;
+      thresholds.forEach(function (th) {
+        if (percent >= th && !sent[th]) {
+          sent[th] = true;
+          dataLayer.push({ event: 'scroll_depth', percent_scrolled: th });
+        }
+      });
+    }
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+  })();
+  // newsletter_signup: Shopify reloads the page with ?customer_posted=true
+  // after a successful signup. Push the event once, then remove the parameter
+  // from the URL so a page refresh does not count a second signup.
+  // The email address is never sent.
+  (function () {
+    var params = new URLSearchParams(window.location.search);
+    if (params.get('customer_posted') !== 'true') return;
+    dataLayer.push({ event: 'newsletter_signup', form_location: 'footer' });
+    params.delete('customer_posted');
+    var query = params.toString();
+    history.replaceState(null, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash);
+  })();
+  // filter_used: collection filters (Availability, Price).
+  // The theme updates the URL without a page reload, so we watch URL changes.
+  (function () {
+    function readFilters() {
+      var params = new URLSearchParams(window.location.search);
+      var filters = {};
+      params.forEach(function (value, key) {
+        if (key.indexOf('filter.') !== 0) return;
+        var name = key.replace(/^filter\.[vp]\./, '').replace(/\.(gte|lte)$/, '');
+        if (name === 'price') {
+          var min = parseFloat(params.get('filter.v.price.gte')) || 0;
+          var max = parseFloat(params.get('filter.v.price.lte'));
+          filters.price = min + '-' + (isNaN(max) ? 'max' : max);
+        } else if (name === 'availability') {
+          filters.availability = params.getAll(key).map(function (v) {
+            return v === '1' ? 'in_stock' : 'out_of_stock';
+          }).sort().join(',');
+        } else {
+          filters[name] = params.getAll(key).sort().join(',');
+        }
+      });
+      return filters;
+    }
+
+    var reported = readFilters();
+    var timer = null;
+
+    function check() {
+      var current = readFilters();
+      Object.keys(current).forEach(function (name) {
+        if (current[name] !== reported[name]) {
+          dataLayer.push({ event: 'filter_used', filter_name: name, filter_value: current[name] });
+        }
+      });
+      reported = current;
+    }
+
+    ['pushState', 'replaceState'].forEach(function (method) {
+      var original = history[method];
+      history[method] = function () {
+        var result = original.apply(this, arguments);
+        clearTimeout(timer);
+        timer = setTimeout(check, 1000);
+        return result;
+      };
+    });
+
+    window.addEventListener('popstate', function () {
+      clearTimeout(timer);
+      reported = readFilters();
+    });
   })();
 </script>
