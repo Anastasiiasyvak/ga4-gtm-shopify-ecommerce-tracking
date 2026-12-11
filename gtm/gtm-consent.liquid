@@ -1,0 +1,59 @@
+{%- comment -%}
+  Reel Cozy – Google Consent Mode v2 (connects the Shopify cookie banner to Google tags)
+  Rendered in layout/theme.liquid BEFORE the Google Tag Manager code.
+  - default: denied in regions where consent is required (EEA, UK, Switzerland),
+    granted everywhere else (e.g. the US)
+  - update: the visitor's choice from the Shopify cookie banner (Customer Privacy API)
+    analytics_storage <- Analytics; ad_storage, ad_user_data, ad_personalization <- Marketing
+{%- endcomment -%}
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag() { dataLayer.push(arguments); }
+
+  // 1) Default consent, set before GTM loads
+  gtag('consent', 'default', {
+    ad_storage: 'denied',
+    ad_user_data: 'denied',
+    ad_personalization: 'denied',
+    analytics_storage: 'denied',
+    wait_for_update: 500,
+    region: [
+      'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE',
+      'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE', // EU
+      'IS', 'LI', 'NO', // rest of the EEA
+      'GB', 'CH',
+      'UA' // TEMPORARY: to test the banner from Ukraine. Remove at the end of the project.
+    ]
+  });
+  gtag('consent', 'default', {
+    ad_storage: 'granted',
+    ad_user_data: 'granted',
+    ad_personalization: 'granted',
+    analytics_storage: 'granted'
+  });
+
+  // 2) Update consent with what Shopify knows about the visitor
+  function rcConsentUpdate() {
+    var privacy = window.Shopify && window.Shopify.customerPrivacy;
+    if (!privacy) return;
+    var analytics = privacy.analyticsProcessingAllowed() ? 'granted' : 'denied';
+    var marketing = privacy.marketingAllowed() ? 'granted' : 'denied';
+    gtag('consent', 'update', {
+      analytics_storage: analytics,
+      ad_storage: marketing,
+      ad_user_data: marketing,
+      ad_personalization: marketing
+    });
+  }
+
+  // a) On every page: load the Shopify consent API and apply an earlier choice
+  document.addEventListener('DOMContentLoaded', function () {
+    if (!window.Shopify || !window.Shopify.loadFeatures) return;
+    window.Shopify.loadFeatures([{ name: 'consent-tracking-api', version: '0.1' }], function (error) {
+      if (!error) rcConsentUpdate();
+    });
+  });
+
+  // b) When the visitor clicks Accept / Decline or saves preferences in the banner
+  document.addEventListener('visitorConsentCollected', rcConsentUpdate);
+</script>
