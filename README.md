@@ -26,7 +26,7 @@ This project shows how to plan, implement and QA a full e-commerce tracking setu
 - [x] GTM installed on Shopify, GA4 base tag published
 - [x] Storefront e-commerce events (6) via dataLayer and GTM, tested and published
 - [x] Custom events (`scroll_depth`, `newsletter_signup`, `filter_used`) and site search, tested and published
-- [ ] Checkout e-commerce events (4) via Shopify custom pixel
+- [x] Checkout e-commerce events (4) via Shopify custom pixel, with purchase deduplication, tested
 - [ ] QA and Shopify vs GA4 reconciliation
 - [ ] Case study and video walkthrough
 
@@ -64,6 +64,27 @@ Custom events are pushed from the same theme snippet. Each has its own Custom Ev
 | `filter_used` | A collection filter is applied. The theme updates the URL without a reload, so the code watches URL changes (History API) and waits 1 s so typing a price does not create an event per digit. Removing filters is not counted. | `filter_name`, `filter_value` (e.g. `price` / `20-50`) |
 | `view_search_results` | Site search. Collected by GA4 enhanced measurement from the `q` URL parameter; no GTM setup needed. | `search_term` |
 
+## How checkout tracking works
+
+```
+Shopify checkout → Shopify standard events → custom pixel (Customer events) → gtag.js → GA4
+```
+
+GTM cannot run in Shopify checkout, so the four checkout events come from a custom pixel (`gtm/shopify-custom-pixel.js`):
+
+| Shopify event | GA4 event | Key parameters |
+| --- | --- | --- |
+| `checkout_started` | `begin_checkout` | `value`, `items` |
+| `checkout_shipping_info_submitted` | `add_shipping_info` | `shipping_tier` |
+| `payment_info_submitted` | `add_payment_info` | `coupon` |
+| `checkout_completed` | `purchase` | `transaction_id`, `value`, `tax`, `shipping`, `coupon` |
+
+- **Revenue matches Shopify.** `value` = items after discounts, without tax and shipping; item `price` is the unit price after the discount, with the discount in `discount`. Test order: value 81.90 + shipping 15 + tax 8.59 = Shopify total 105.49.
+- **Same user as the storefront.** The pixel runs in a sandbox and cannot read the storefront cookies itself, so it reads `_ga` through Shopify's browser API and passes `client_id` and `session_id` to GA4. Without this, every purchase would look like a new user with no traffic source.
+- **Same categories as the storefront.** Shopify gives the pixel only the product type, not collections, so the theme snippet saves the category lookup to localStorage and the pixel reads it.
+- **No duplicates.** Shopify fired `checkout_shipping_info_submitted` four times for one checkout; the pixel sends `add_shipping_info` once per shipping method. `purchase` is sent once per order ID (stored in localStorage), and never for declined payments.
+- No personal data (email, name, address, phone) is sent to GA4.
+
 ## Issues found during QA
 
 | Issue | Cause | Fix |
@@ -74,6 +95,10 @@ Custom events are pushed from the same theme snippet. Each has its own Custom Ev
 | Two `view_cart` events per cart opening | The theme marks the cart dialog as open more than once | Fire only when the dialog changes from closed to open |
 | GTM's built-in Scroll Depth trigger fired 25–90% on page load; a window scroll listener worked only with DevTools open | On wide screens the theme scrolls a page container, not the window | Custom code listens to scroll on any element and measures the one that scrolled (ignoring the cart drawer and small blocks) |
 | A page refresh after newsletter signup would count a second signup | Shopify keeps `?customer_posted=true` in the URL | Remove the parameter from the URL right after the event |
+| Checkout events would start a new GA4 user | The pixel sandbox has no access to the storefront `_ga` cookie | Read the cookie through Shopify's browser API and pass `client_id` / `session_id` |
+| `item_category` in checkout = "Home" (product type) | Shopify does not give collections to pixels | The theme saves the storefront category lookup to localStorage for the pixel |
+| `checkout_shipping_info_submitted` fired 4 times in one checkout | Shopify repeats it on every address or shipping change | Send `add_shipping_info` once per checkout and shipping method |
+| `payment_type` cannot be sent | Shopify has no transactions yet at `payment_info_submitted` | Documented as a platform limitation (the parameter is optional) |
 
 Full test cases are in the QA Log tab of the measurement plan.
 
