@@ -27,6 +27,9 @@ This project shows how to plan, implement and QA a full e-commerce tracking setu
 - [x] Storefront e-commerce events (6) via dataLayer and GTM, tested and published
 - [x] Custom events (`scroll_depth`, `newsletter_signup`, `filter_used`) and site search, tested and published
 - [x] Checkout e-commerce events (4) via Shopify custom pixel, with purchase deduplication, tested
+- [x] GA4 settings: key events, custom dimensions, unwanted referrals
+- [x] Consent Mode v2 connected to the Shopify cookie banner, tested
+- [x] GTM container organised into folders (live version: v4 – folders)
 - [ ] QA and Shopify vs GA4 reconciliation
 - [ ] Case study and video walkthrough
 
@@ -85,6 +88,26 @@ GTM cannot run in Shopify checkout, so the four checkout events come from a cust
 - **No duplicates.** Shopify fired `checkout_shipping_info_submitted` four times for one checkout; the pixel sends `add_shipping_info` once per shipping method. `purchase` is sent once per order ID (stored in localStorage), and never for declined payments.
 - No personal data (email, name, address, phone) is sent to GA4.
 
+## GA4 settings
+
+- **Key events:** `purchase` (default) and `newsletter_signup` (business goal: grow the email list).
+- **Custom dimensions (event scope):** Shipping tier, Form location, Filter name, Filter value, so these parameters can be used in reports. `percent_scrolled` uses GA4's built-in Percent scrolled dimension.
+- **Unwanted referrals:** `tagassistant.google.com`, `paypal.com`, `shop.app`, `shopify.com`. Found on real data: 12 of 13 test sessions and the test purchase were credited to `tagassistant.google.com / referral` (GTM Preview).
+
+## Consent Mode v2
+
+```
+Shopify cookie banner → Customer Privacy API → gtag('consent', 'update') → Google tags in GTM
+```
+
+`gtm/gtm-consent.liquid` is rendered in the theme **before** the GTM container:
+
+- **Default:** all four signals (`ad_storage`, `analytics_storage`, `ad_user_data`, `ad_personalization`) are `denied` in the EEA, UK and Switzerland, where the Shopify cookie banner is shown, and `granted` elsewhere (the US).
+- **Update:** the visitor's choice from the banner. Shopify Analytics → `analytics_storage`; Shopify Marketing → the three ad signals.
+- The checkout pixel uses the Analytics permission, so Shopify runs it only after analytics consent.
+
+Result: before the fix GA4 set `_ga` cookies before the visitor answered the banner. Now there are no GA4 cookies before Accept or after Decline, and they appear after Accept (screenshots 32–35).
+
 ## Issues found during QA
 
 | Issue | Cause | Fix |
@@ -99,12 +122,14 @@ GTM cannot run in Shopify checkout, so the four checkout events come from a cust
 | `item_category` in checkout = "Home" (product type) | Shopify does not give collections to pixels | The theme saves the storefront category lookup to localStorage for the pixel |
 | `checkout_shipping_info_submitted` fired 4 times in one checkout | Shopify repeats it on every address or shipping change | Send `add_shipping_info` once per checkout and shipping method |
 | `payment_type` cannot be sent | Shopify has no transactions yet at `payment_info_submitted` | Documented as a platform limitation (the parameter is optional) |
+| Test sessions and a purchase credited to `tagassistant.google.com / referral` | GTM Preview opens the store from Tag Assistant | Unwanted referrals for Tag Assistant, payment and Shopify domains |
+| GA4 cookies set before the visitor answered the cookie banner (GDPR risk in Europe) | GTM loaded GA4 with no consent signals | Consent Mode v2 with defaults set before GTM and updates from the Shopify Customer Privacy API |
 
 Full test cases are in the QA Log tab of the measurement plan.
 
 ## Tech stack
 
-Shopify · Liquid · JavaScript · Google Tag Manager · Google Analytics 4 · Shopify Customer Events · Tag Assistant · GA4 DebugView · Google Sheets
+Shopify · Liquid · JavaScript · Google Tag Manager · Google Analytics 4 · Shopify Customer Events · Shopify Customer Privacy API · Google Consent Mode v2 · Tag Assistant · GA4 DebugView · Google Sheets
 
 ## Repository structure
 
